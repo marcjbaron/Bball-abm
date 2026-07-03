@@ -1,70 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<model version="NetLogo 7.0.4" snapToGrid="false">
+<model version="NetLogo 7.0.4" snapToGrid="true">
   <code><![CDATA[globals [ ;; global variables
   purple ;; color I want tto use
   tick-delta ;; model update increment to account for speeds of players and ball
-  hoop-x       ; X-coordinate of the basket
-  hoop-y       ; Y-coordinate of the basket
+  max-tick-delta ;; maximum value the tick delta can possess
+  hoop       ; X-coordinate of the basket
   arc-radius   ; Distance from hoop to 3-point line
   lane-width   ; Width of the paint
   lane-height  ; Depth of the paint from the baseline
-  max-tick-delta ;; maximum value the tick delta can possess
-  team-with-ball ;; keeps track of which team has control of ball
-  passing-location ;; global variable for where a player will pass to
-  passing-time ;; time the pass will take to complete
-  shots ;; total shots taken by offensive team
-  two-pt-attempts ;; shots on attempted
-  two-pt-makes ;; total shots made
-  three-pt-attempts ;; shots on attempted
-  three-pt-makes ;; total shots made
-  two-pt-pct
-  three-pt-pct
+
+
 ]
-;; breeds for balls, forwards, and goalies
-breed [ balls a-ball ]
+;; breeds for balls and players
 breed [ players player ]
 
 ;; player's properties
 players-own [
-  has-ball? ;; whether or not they have the ball
-  goal ;; the goal they go towards
-  own-goal ;; the goal they're defending
+  ;;goal ;; the goal they go towards
   my-team ;; the team they're on: "off" or "def"
   my-players ;; the agentset of players on their team
-  time-with-ball ;; the time they've spent with the ball
-  destination ;; patch they want to move to in offensive zone
-  start-destination ;; patch they want to move to at the start
-  defendant ;; player they'll guard
-  receiving-pass? ;; whether or not the player is receiving a pass
-  time-receiving-pass ;; the time this player has spent receiving a pass
-  max-back-speed ;; maximum speed going backwards
-  shooting-threshold ;; players' threshold for shooting or not
-  defense-ball-distance ;; the distance players maintain while defending the ball
-  off-ball-alignment ;; how the players set up off the ball
-  passing-cone-angle ;; the angle they look out for passing
-  shooting-ability ;; each player's baseline shooting ability
-  steal-chance ;; each player's chance of stealing the ball
-  getting-ball? ;; whether or not this player is chasing the ball
-  defense-type ;; the type of defense this player is playing
-  passed-or-shot? ;; whether or not this player has just passed or shot the ball
+  time-at-hoop ;; how long they will stay near hoop once cutting 
+  time-at-arc
 ]
 
 ;; properties for all turtles
 turtles-own [ teammate enemy speed acceleration max-speed ] ;; for moving players and ball
-balls-own [ shot? ] ;; whether or not the ball has been shot
 
-;; report the single ball
-to-report ball
-  report a-ball 0
-end
 
 ;; turtles-own [ teammate enemy]
 ;; patches-own [ ball? ]
 
 to setup
   clear-all
-  set hoop-x 0
-  set hoop-y 40
+  set hoop patch 0 40
   set arc-radius 26
   set lane-width 15
   set lane-height 5
@@ -73,35 +41,22 @@ to setup
   ask patches [ set pcolor yellow + 2 ] ;; create the playing surface and ball
   setup-constants
   create-court
-  create-ball
-  ask patch hoop-x hoop-y [ set pcolor black ] ;; create the basket
+  ask hoop [ set pcolor black ] ;; create the basket
   create-off-team ;; create the teams
-  create-def-team
   setup-player-properties
   setup-my-players
-
-;;  setup-destinations-and-defense
-  ;;setup-shooting-aggression ;; setup parameters from choosers/sliders
-  ;;setup-on-ball-aggression
-  ;;setup-off-ball-alignment
-  ;;setup-passing-cone-angles
-  ;;setup-defense-type
   reset-ticks
 end
 
 ;; setup the initial model constants
 to setup-constants
   set max-tick-delta .25 ;; 
-  set team-with-ball "none"
-  set two-pt-attempts 0 ;; initialize measures
-  set two-pt-makes 0
-  set three-pt-attempts 0
-  set three-pt-makes 0
 end
 
 ;; playing field creation
 to create-court
-  
+  let hoop-x [pxcor] of hoop 
+  let hoop-y [pycor] of hoop 
    ; 3. Draw the Three-Point Arc Outline
   ; Uses a small tolerance (0.4) so the line is exactly 1 patch thick
   ask patches with [
@@ -110,7 +65,7 @@ to create-court
     
   ] [
     set pcolor white
-  ]
+ ]
   
   ; 4. Draw the Straight Corners of the Three-Point Line
   ask patches with [
@@ -121,105 +76,96 @@ to create-court
   ]
 end
 
-;; Ball creation
-to create-ball
-  create-balls 1  [
-    set shape "circle"
-    set color orange
-    set size 2
-    setxy 0 5 
-    set speed 0
-    set shot? false
-  ]
-end
-
-
 
 ;; off team creation
 to create-off-team
   create-players 5 [
-    setxy random-xcor 20
     set color red
-    set size 5
-    ;; setup the max speed based on the parameters
-   ;; set max-speed random-normal off-team-max-speed-mean
-    ;;off-team-max-speed-std-dev
-    ;; setup the shooting ability based on the parameters - set it to scale from 0 to 1
-    ;;set shooting-ability 0.01 * random-normal off-team-shooting-mean
-    ;;off-team-shooting-std-dev
-  ;;  set steal-chance off-team-steal-% ;; set stealing chance
+    set size 6
+    setxy random-xcor 20
     set my-team "offense" ;; my team is offense
   ]
 end
 
-;; def team creation
-to create-def-team
-  create-players 5 [
-    setxy random-xcor 5
-    set color purple 
-    set size 5
-    ;; setup the max speed based on the parameters
-  ;;  set max-speed random-normal def-team-max-speed-mean
-    ;;def-team-max-speed-std-dev
-    ;; setup the shooting ability based on the parameters - set it to scale from 0 to 1
-    ;;set shooting-ability 0.01 * random-normal def-team-shooting-mean
-    ;;def-team-shooting-std-dev
-    ;;set steal-chance def-team-steal-% ;; set stealing chance
-    set my-team "defense"
-  ]
-end
 
 ;; properties for all players
 to setup-player-properties
   ask players [
-    set has-ball? false
-    set speed 0
-    set acceleration .5
-    if max-speed < 1 [ set max-speed 1 ] ;; don't let my max speed be less than 1
-    set max-back-speed max-speed - .5 ;; set my max backward speed to be less
-    ;; don't let my shooting ability be less than 0.01
-    if shooting-ability < 0.01 [ set shooting-ability 0.01 ]
-    set time-with-ball 0
-    set receiving-pass? false
-    set getting-ball? false
-    set passed-or-shot? false
   ]
 end
 
 ;; setup each player's set of players on their team after everyone's been created
 to setup-my-players
-  ask players with [color = red] [
-    set my-players players with [color = red]
-  ]
-  ask players with [color = blue] [
-    set my-players players with [color = blue]
+  ask players with [color = purple] [
+    set my-players players with [color = purple]
   ]
 end
 
 
+;;;;;;;;;;;;;;;; GO (Running the simulation ;;;;;;;;;;;;;;
 to go
-  ask players [ play  ]
-   ;; if (color = blue) [ on-offense ]
-    ;;if (color = blue) [ on-defense ]
-
-  ]
+ ask players [ play ]
+ tick 
 end
+
+to play
+
+  if my-team = "offense" [ on-offense ]
+  let new-patch patch-ahead 1 ;; get the patch in front of me 
+ 
+  ifelse new-patch != nobody and not any? players-on new-patch and ticks mod 10 = 0 [
+    ;; Path is completely clear, safe to step forward! 
+    ;; (Note: fd is now handled here collectively, remove 'fd' from inside on-offense/on-defense)
+    fd 0.25 
+  ] [
+    ;; PATH IS BLOCKED: Someone is on the patch or it's the edge of the court.
+    ;; Turn away slightly to try to find a clear path on the next tick.
+    rt (random 90) - 45
+  ]
+  
+end
+
 
 to on-offense
+  ifelse distance hoop > 26 [
+       set time-at-arc time-at-arc + 1  ;; Increase timer if close
+  ] [
+    set time-at-arc 0  ;; Reset timer instantly if they step away
+  ]
+   ;; Find teammate spacing (Are any purple players within a radius of 5?)
+  
+  let nearby-teammates players with [ my-team = "offense" and distance myself < 10 and self != myself ]
+
+
+  ifelse any? nearby-teammates [
+        ;; CASE C: Too close to a teammate. Spacing movement.
+        face one-of nearby-teammates
+        rt 180 
+      ] [
+        ;; CASE D: The lane is open and my timer is fresh! Attack.
+        face hoop
+      ]
+        
+        ;; CASE D: The lane is open and my timer is fresh! Attack.
+        face hoop
+      
+    
+    
+  
+  ;; Add a tiny bit of random wiggle so they look fluid
+  rt (random 20) - (random 20)
 
 end
 
-to on-defense
-
-end]]></code>
+]]></code>
   <widgets>
-    <view x="210" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="0" height="414" showTickCounter="true" patchSize="10.0" fontSize="10" wrappingAllowedY="false" width="514" tickCounterLabel="ticks" maxPycor="40" updateMode="0" maxPxcor="25" minPxcor="-25"></view>
-    <button x="13" y="99" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="74" display="Setup">setup</button>
-    <button x="102" y="99" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="63" display="Go">go</button>
+    <view x="368" wrappingAllowedX="true" y="10" frameRate="30.0" minPycor="-16" height="434" showTickCounter="true" patchSize="13.0" fontSize="10" wrappingAllowedY="true" width="434" tickCounterLabel="ticks" maxPycor="16" updateMode="0" maxPxcor="16" minPxcor="-16"></view>
+    <button x="15" y="100" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="55" display="setup">setup</button>
+    <button x="155" y="100" height="40" disableUntilTicks="false" forever="true" kind="Observer" width="55" display="go">go</button>
   </widgets>
   <info>## WHAT IS IT?
 
-A model for soccer and stuff
+(a general understanding of what the model is trying to show or explain)
 
 ## HOW IT WORKS
 
@@ -251,7 +197,8 @@ A model for soccer and stuff
 
 ## CREDITS AND REFERENCES
 
-(a reference to the model's URL on the web if it has one, as well as any other necessary credits, citations, and links)</info>
+(a reference to the model's URL on the web if it has one, as well as any other necessary credits, citations, and links)
+</info>
   <turtleShapes>
     <shape name="default" rotatable="true" editableColorIndex="0">
       <polygon color="-1920102913" filled="true" marked="true">
